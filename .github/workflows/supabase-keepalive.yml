@@ -1,0 +1,60 @@
+# Supabase 무료 요금제는 7일 넘게 활동이 없으면 프로젝트를 일시정지한다.
+# 이틀에 한 번 Supabase에 짧은 요청을 보내 프로젝트가 멈추지 않게 한다.
+#
+# 저장소 Settings → Secrets and variables → Actions 에 다음을 넣어야 동작한다.
+#   Secrets:   SUPABASE_URL       예) https://xqohzvnikcvtovlbfuvs.supabase.co
+#              SUPABASE_ANON_KEY  Supabase 대시보드 → Project Settings → API 의 anon(public) 키
+#   Variables: SUPABASE_PING_TABLE (선택) 읽기 권한이 있는 테이블 이름.
+#              넣으면 그 테이블에서 한 줄을 읽어 데이터베이스까지 확실히 깨운다.
+name: Supabase keep-alive
+
+on:
+  schedule:
+    - cron: "17 3 */2 * *" # 이틀에 한 번, UTC 03:17 (한국 시간 12:17)
+  workflow_dispatch: # Actions 탭에서 직접 실행해 볼 수 있다.
+
+permissions:
+  contents: read
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Ping Supabase
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          PING_TABLE: ${{ vars.SUPABASE_PING_TABLE }}
+        run: |
+          set -euo pipefail
+          if [ -z "${SUPABASE_URL}" ] || [ -z "${SUPABASE_ANON_KEY}" ]; then
+            echo "::error::SUPABASE_URL 또는 SUPABASE_ANON_KEY 비밀값이 설정되지 않았습니다."
+            exit 1
+          fi
+          base="${SUPABASE_URL%/}"
+
+          if [ -n "${PING_TABLE}" ]; then
+            target="${base}/rest/v1/${PING_TABLE}?select=*&limit=1"
+          else
+            target="${base}/rest/v1/"
+          fi
+
+          fail=0
+          for url in "${target}" "${base}/auth/v1/health"; do
+            code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 30 \
+              -H "apikey: ${SUPABASE_ANON_KEY}" \
+              -H "Authorization: Bearer ${SUPABASE_ANON_KEY}" \
+              "${url}" || echo "000")
+            echo "${url%%\?*} -> HTTP ${code}"
+            # 연결 실패(000)나 서버 오류(5xx)면 실패로 본다. 일시정지된 프로젝트도 여기서 걸린다.
+            if [ "${code}" = "000" ] || [ "${code}" -ge 500 ]; then
+              fail=1
+            fi
+          done
+
+          if [ "${fail}" -ne 0 ]; then
+            echo "::error::Supabase 응답이 없습니다. 프로젝트가 일시정지됐는지 대시보드에서 확인하세요."
+            exit 1
+          fi
+          echo "Supabase 깨우기 완료"
