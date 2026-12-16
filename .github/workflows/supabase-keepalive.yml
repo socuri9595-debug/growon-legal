@@ -64,11 +64,16 @@ jobs:
 
           fail=0
           for url in "${target}" "${base}/auth/v1/health"; do
-            code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 30 \
+            code=$(curl -sS -o /tmp/body -w '%{http_code}' --max-time 30 \
               -H "apikey: ${SUPABASE_ANON_KEY}" \
               "${auth[@]}" \
               "${url}" || echo "000")
             echo "${url%%\?*} -> HTTP ${code}"
+            # 실패했을 때만 Supabase가 보낸 거절 이유를 남긴다. 데이터는 출력하지 않는다.
+            if [ "${code}" != "000" ] && { [ "${code}" -lt 200 ] || [ "${code}" -ge 300 ]; }; then
+              jq -r '"  이유: " + ([.code, .message, .msg, .hint] | map(select(. != null)) | map(tostring) | join(" / "))' /tmp/body 2>/dev/null \
+                || echo "  이유: $(head -c 200 /tmp/body)"
+            fi
             # 연결 실패(000)나 서버 오류(5xx)면 실패로 본다. 일시정지된 프로젝트도 여기서 걸린다.
             if [ "${code}" = "000" ] || [ "${code}" -ge 500 ]; then
               fail=1
