@@ -7,6 +7,10 @@
 #                                 (또는 Legacy API Keys 탭의 anon 키)
 #   Variables: SUPABASE_PING_TABLE (선택) 읽기 권한이 있는 테이블 이름.
 #              넣으면 그 테이블에서 한 줄을 읽어 데이터베이스까지 확실히 깨운다.
+#
+# 두 번째 프로젝트(fansign-coach)는 같은 이름 앞에 FANSIGN_ 을 붙여 넣는다.
+#   Secrets:   FANSIGN_SUPABASE_URL, FANSIGN_SUPABASE_ANON_KEY
+#   Variables: FANSIGN_SUPABASE_PING_TABLE (선택)
 name: Supabase keep-alive
 
 on:
@@ -19,18 +23,28 @@ permissions:
 
 jobs:
   ping:
+    name: ping (${{ matrix.project }})
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    strategy:
+      fail-fast: false # 한 프로젝트가 실패해도 다른 프로젝트는 계속 깨운다.
+      matrix:
+        include:
+          - project: growon
+            prefix: ""
+          - project: fansign-coach
+            prefix: FANSIGN_
     steps:
       - name: Ping Supabase
         env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
-          PING_TABLE: ${{ vars.SUPABASE_PING_TABLE }}
+          SUPABASE_URL: ${{ secrets[format('{0}SUPABASE_URL', matrix.prefix)] }}
+          SUPABASE_ANON_KEY: ${{ secrets[format('{0}SUPABASE_ANON_KEY', matrix.prefix)] }}
+          PING_TABLE: ${{ vars[format('{0}SUPABASE_PING_TABLE', matrix.prefix)] }}
+          PREFIX: ${{ matrix.prefix }}
         run: |
           set -euo pipefail
           if [ -z "${SUPABASE_URL}" ] || [ -z "${SUPABASE_ANON_KEY}" ]; then
-            echo "::error::SUPABASE_URL 또는 SUPABASE_ANON_KEY 비밀값이 설정되지 않았습니다."
+            echo "::error::${PREFIX}SUPABASE_URL 또는 ${PREFIX}SUPABASE_ANON_KEY 비밀값이 설정되지 않았습니다."
             exit 1
           fi
           base="${SUPABASE_URL%/}"
